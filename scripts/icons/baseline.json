@@ -1,0 +1,11 @@
+{
+  "icon": "heart_shaking_hands",
+  "ink": { "minX": 2, "maxX": 22, "minY": 3, "maxY": 20.95 },
+  "tolerance": 0.1,
+  "grid": {
+    "largestSideRatio": 0.8333,
+    "ratioTolerance": 0.04,
+    "centerTolerance": 0.025,
+    "source": "mode of the 250 UI icons: largest side = 10/12 or 20/24 of the box (75/148 and 35/89 icons), centered"
+  }
+}
