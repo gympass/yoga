@@ -1,0 +1,80 @@
+name: Icons
+
+on:
+  pull_request:
+    paths:
+      - 'packages/icons/src/svg/**.svg'
+      - 'scripts/icons/**'
+      - '.github/workflows/icons.yml'
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        # full history so the PR base commit is available for the diff below
+        fetch-depth: 0
+    - uses: actions/setup-node@v7
+      with:
+        node-version-file: .nvmrc
+        cache: 'yarn'
+        cache-dependency-path: yarn.lock
+    - name: Install dependencies
+      run: yarn --ignore-scripts
+    - name: Rebuild sharp (needed to rasterize the icons)
+      run: npm rebuild sharp
+
+    # A broken validator means every report below is untrustworthy: this one blocks.
+    - name: Validate the validator (self-test)
+      run: yarn icons:validate --self-test
+
+    # Only icons added or changed by this PR are validated — legacy icons are
+    # never blocked (out-of-standard ones are grandfathered in baseline.json
+    # "exceptions"). "enforce" in that file toggles whether misses block merge.
+    - name: Validate icons touched by this PR
+      env:
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      run: |
+        icons=$(git diff --name-only --diff-filter=AM "$BASE_SHA"...HEAD -- packages/icons/src/svg | sed -E 's|.*/([^/]+)\.svg$|\1|' | sort -u)
+
+        if [ -z "$icons" ]; then
+          echo 'No icons added or changed in this PR.' >> "$GITHUB_STEP_SUMMARY"
+          exit 0
+        fi
+
+        enforce=$(node -p "require('./scripts/icons/baseline.json').enforce === true")
+        fails=0
+        total=0
+
+        for icon in $icons; do
+          total=$((total + 1))
+          if yarn icons:validate "$icon" >> "summary-$icon.md" 2>&1; then
+            echo ":white_check_mark: **$icon** passed all checks" >> "$GITHUB_STEP_SUMMARY"
+            mv "summary-$icon.md" "report-$icon.md"
+          else
+            fails=$((fails + 1))
+            echo ":warning: **$icon** missed the standard (report below)" >> "$GITHUB_STEP_SUMMARY"
+            mv "summary-$icon.md" "report-$icon.md"
+          fi
+          printf '\n<details><summary>%s details</summary>\n\n' "$icon" >> "$GITHUB_STEP_SUMMARY"
+          cat "report-$icon.md" >> "$GITHUB_STEP_SUMMARY" || true
+          printf '\n</details>\n' >> "$GITHUB_STEP_SUMMARY"
+        done
+
+        printf '\n**%s of %s icon(s) missed the standard**%s\n' "$fails" "$total" \
+          "$([ "$enforce" = "true" ] && echo ' — enforcement is ON, the job fails' || echo ' — advisory only, merge is not blocked')" >> "$GITHUB_STEP_SUMMARY"
+
+        if [ "$fails" -gt 0 ] && [ "$enforce" = "true" ]; then
+          exit 1
+        fi
+
+    - name: Upload validation evidence
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: icon-validation-${{ github.run_number }}
+        path: |
+          .icon-validation
+          report-*.md
+        if-no-files-found: ignore

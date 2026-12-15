@@ -11,6 +11,8 @@ const REGISTRIES = ['ui.ts', 'flags.ts'].map(file =>
 );
 const BASELINE = require('./baseline.json');
 
+const FLAGS_REGISTRY = path.join(render.ROOT, 'packages/icons/src/flags.ts');
+
 const FIXTURE_BAD_FILL = path.join(__dirname, 'fixtures/hardcoded-fill.svg');
 
 const pascalCase = name =>
@@ -19,6 +21,9 @@ const pascalCase = name =>
     .filter(Boolean)
     .map(part => part[0].toUpperCase() + part.slice(1))
     .join('');
+
+// file names and identifiers are interpolated into RegExp patterns below
+const escapeRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 function parseSvg(source) {
   const root = (source.match(/<svg\b[^>]*>/) || [''])[0];
@@ -94,9 +99,10 @@ function checkName(name) {
   };
 }
 
-// Where the artwork sits in the box, against the standard in baseline.json.
-function gridMetrics(ink, vb) {
-  const std = BASELINE.grid;
+// Where the artwork sits in the box, against the standard of its group
+// ("ui" or "flags", measured on the whole package, see baseline.json).
+function gridMetrics(ink, vb, group) {
+  const std = BASELINE.grid[group];
   const side = Math.max(vb.w, vb.h);
   const largest = Math.max(ink.width, ink.height);
   const ratio = largest / side;
@@ -123,10 +129,13 @@ function gridMetrics(ink, vb) {
 }
 
 function checkRegistration(name) {
-  const registry = REGISTRIES.map(file => ({
+  const registries = REGISTRIES.map(file => ({
     file,
     text: fs.readFileSync(file, 'utf8'),
-  })).find(({ text }) => text.includes(`./svg/${name}.svg'`));
+  }));
+  const registry = registries.find(({ text }) =>
+    text.includes(`./svg/${name}.svg'`),
+  );
 
   if (!registry) {
     return {
@@ -138,23 +147,34 @@ function checkRegistration(name) {
   }
 
   const label = path.basename(registry.file);
-  const identifier = registry.text.match(
-    new RegExp(`import\\s+(\\w+)\\s+from\\s+'\\./svg/${name}\\.svg'`),
-  )[1];
+  const importMatch = registry.text.match(
+    new RegExp(`import\\s+(\\w+)\\s+from\\s+'\\./svg/${escapeRe(name)}\\.svg'`),
+  );
+
+  if (!importMatch) {
+    return {
+      status: 'FAIL',
+      detail: `${name}.svg referenced in ${label} but no matching import statement found`,
+    };
+  }
+
+  const identifier = importMatch[1];
   const exportBlock = registry.text.slice(registry.text.indexOf('export {'));
 
-  if (!new RegExp(`^\\s+${identifier},?\\s*$`, 'm').test(exportBlock)) {
+  if (
+    !new RegExp(`^\\s+${escapeRe(identifier)},?\\s*$`, 'm').test(exportBlock)
+  ) {
     return {
       status: 'FAIL',
       detail: `${identifier} imported in ${label} but not exported`,
     };
   }
 
-  const allText = REGISTRIES.map(file => fs.readFileSync(file, 'utf8')).join(
-    '\n',
-  );
+  const allText = registries.map(({ text }) => text).join('\n');
   const duplicates = [
-    ...allText.matchAll(new RegExp(`^import\\s+${identifier}\\s+from`, 'gm')),
+    ...allText.matchAll(
+      new RegExp(`^import\\s+${escapeRe(identifier)}\\s+from`, 'gm'),
+    ),
   ].length;
 
   if (duplicates > 1) {
@@ -201,12 +221,30 @@ async function validateIcon(options) {
     siblingName,
     inRegistry,
     stroke = false,
-    allowFixedColors = false,
-    allowOffGrid = false,
-    skipSibling = false,
     tolerance = 0.1,
     sheet = true,
   } = options;
+  let {
+    allowFixedColors = false,
+    allowOffGrid = false,
+    skipSibling = false,
+  } = options;
+
+  // flags are their own group: they fill the box and carry colours by design
+  const group =
+    BASELINE.grid.flags &&
+    fs.readFileSync(FLAGS_REGISTRY, 'utf8').includes(`./svg/${name}.svg'`)
+      ? 'flags'
+      : 'ui';
+
+  // grandfathered legacy icons (pre-standard) stay green without blocking a PR;
+  // the list is generated from the package-wide measurement, see baseline.json
+  const waiver = (BASELINE.exceptions || {})[name] || [];
+
+  if (BASELINE.grid[group].fixedColors === 'allowed') allowFixedColors = true;
+  allowOffGrid = allowOffGrid || waiver.includes('allow-off-grid');
+  skipSibling = skipSibling || waiver.includes('skip-sibling');
+
   const colorProp = stroke ? 'stroke' : 'fill';
   const checks = [];
   const add = (id, label, status, detail) =>
@@ -221,6 +259,16 @@ async function validateIcon(options) {
     nameCheck.status,
     nameCheck.detail,
   );
+
+  if (waiver.length) {
+    add(
+      'waiver',
+      'Legacy waiver (icon predates the grid standard)',
+      'WARN',
+      `softened: ${waiver.join(', ')} (remove from baseline.json once fixed)`,
+    );
+  }
+
   const offGridStatus = allowOffGrid ? 'WARN' : 'FAIL';
   const offGrid = ok => (ok ? 'PASS' : offGridStatus);
 
@@ -356,13 +404,15 @@ async function validateIcon(options) {
   const sizeTag = render.renderIcon(Candidate, { size: 48 });
   const tokenTag = render.renderIcon(Candidate, { size: 'large' });
 
+  // attribute order follows the source svg, check each attribute on its own
+  const hasBox = (tag, w, h) =>
+    new RegExp(`\\swidth="${w}"`).test(tag) &&
+    new RegExp(`\\sheight="${h}"`).test(tag);
+
   add(
     'size-prop',
     'Icon size prop (number and token)',
-    /width="48" height="48"/.test(sizeTag) &&
-      /width="24" height="24"/.test(tokenTag)
-      ? 'PASS'
-      : 'FAIL',
+    hasBox(sizeTag, 48, 48) && hasBox(tokenTag, 24, 24) ? 'PASS' : 'FAIL',
     'size=48 -> 48px, size="large" -> 24px',
   );
 
@@ -377,7 +427,7 @@ async function validateIcon(options) {
   let grid;
 
   if (!ink.empty) {
-    grid = gridMetrics(ink, vb);
+    grid = gridMetrics(ink, vb, group);
     add(
       'grid-size',
       'Artwork size follows the grid standard',
@@ -526,7 +576,11 @@ async function selfTest() {
 
   const good = await validateIcon({
     name: BASELINE.icon,
-    file: path.join(SVG_DIR, `${BASELINE.icon}.svg`),
+    // a fixture owned by the tool, so a design change to a shipped icon can
+    // never break the ruler (that is what the waivers and the report are for)
+    file: BASELINE.iconFile
+      ? path.join(__dirname, BASELINE.iconFile)
+      : path.join(SVG_DIR, `${BASELINE.icon}.svg`),
     sheet: false,
   });
   const goodFails = failed(good.checks);
@@ -597,6 +651,32 @@ async function selfTest() {
     '--allow-off-grid turns grid findings into warnings',
     relaxedIds.length === 0,
     `failed: ${relaxedIds.join(', ') || 'none'}`,
+  );
+
+  const waived = await validateIcon({
+    name: 'bath',
+    file: path.join(SVG_DIR, 'bath.svg'),
+    sheet: false,
+  });
+  const waivedFails = failed(waived.checks);
+
+  expect(
+    'grandfathered icon stays green via the baseline waiver',
+    waivedFails.length === 0,
+    waivedFails.map(c => c.id).join(', '),
+  );
+
+  const flag = await validateIcon({
+    name: 'flag_brazil',
+    file: path.join(SVG_DIR, 'flag_brazil.svg'),
+    sheet: false,
+  });
+  const flagFails = failed(flag.checks);
+
+  expect(
+    'flags pass under the flags grid standard',
+    flagFails.length === 0,
+    flagFails.map(c => c.id).join(', '),
   );
 
   const names = [
