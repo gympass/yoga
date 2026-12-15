@@ -1,1 +1,6 @@
-{}
+{
+  "heart_shaking_hands_filled": {
+    "allowOffGrid": true,
+    "reason": "Full-bleed artwork, matching the outlined heart_shaking_hands sibling. Scaling it to the 83.3% grid standard would make the active Benefits tab icon visibly smaller than the inactive one, so the overflow is an optical exception by design."
+  }
+}
