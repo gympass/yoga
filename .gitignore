@@ -76,3 +76,5 @@ build
 .nx
 /.nx/cache
 /.nx/workspace-data
+# Output of yarn icons:validate
+.icon-validation
