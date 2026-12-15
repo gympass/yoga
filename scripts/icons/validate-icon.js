@@ -747,6 +747,10 @@ program
     '.icon-validation',
   )
   .option(
+    '--no-sheet',
+    'skip the PNG/markdown evidence, verdict only (CI gate mode; evidence is the dev job, run locally)',
+  )
+  .option(
     '--self-test',
     'validate the validator against the baseline icon and a bad fixture',
     false,
@@ -803,6 +807,7 @@ program
       allowOffGrid: opts.allowOffGrid,
       skipSibling: opts.skipSibling,
       tolerance: opts.tolerance,
+      sheet: opts.sheet,
     });
 
     print(checks);
