@@ -223,6 +223,7 @@ async function validateIcon(options) {
     stroke = false,
     tolerance = 0.1,
     sheet = true,
+    svgDir = SVG_DIR,
   } = options;
   let {
     allowFixedColors = false,
@@ -448,7 +449,7 @@ async function validateIcon(options) {
   let Sibling;
 
   if (siblingName && !skipSibling) {
-    const siblingFile = path.join(SVG_DIR, `${siblingName}.svg`);
+    const siblingFile = path.join(svgDir, `${siblingName}.svg`);
 
     if (!fs.existsSync(siblingFile)) {
       add('sibling', `Sibling ${siblingName}`, 'FAIL', 'sibling svg not found');
@@ -842,4 +843,18 @@ program
     process.exit(fails.length ? 1 : 0);
   });
 
-program.parseAsync(process.argv);
+if (require.main === module) {
+  program.parseAsync(process.argv);
+}
+
+module.exports = {
+  validateIcon,
+  toMarkdown,
+  failed,
+  print,
+  checkName,
+  pascalCase,
+  evidenceInstructions,
+  BASELINE,
+  SVG_DIR,
+};
