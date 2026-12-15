@@ -75,8 +75,10 @@ jobs:
             exit 0
           fi
 
+          # awk (not grep) so "no comment yet" stays exit 0: the runner runs this
+          # step as bash -e, and grep would abort the step before the first POST.
           ids="$(list_ids || true)"
-          primary="$(printf '%s\n' "$ids" | grep -E '^[0-9]+$' | tail -n1)"
+          primary="$(printf '%s\n' "$ids" | awk '/^[0-9]+$/' | tail -n1)"
 
           if [ -n "$primary" ]; then
             gh api -X PATCH "repos/$REPO/issues/comments/$primary" -F body=@"$body_file" >/dev/null \
@@ -88,9 +90,9 @@ jobs:
           fi
 
           # Two runs can both miss the comment and both POST: keep the newest, drop the rest.
-          primary="$(list_ids | grep -E '^[0-9]+$' | tail -n1)"
+          primary="$(list_ids | awk '/^[0-9]+$/' | tail -n1)"
           if [ -n "$primary" ]; then
-            for id in $(list_ids | grep -E '^[0-9]+$' | grep -vx "$primary"); do
+            for id in $(list_ids | awk -v keep="$primary" '/^[0-9]+$/ && $0 != keep'); do
               gh api -X DELETE "repos/$REPO/issues/comments/$id" >/dev/null || true
             done
           fi
