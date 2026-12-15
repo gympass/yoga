@@ -171,7 +171,6 @@
     "flag_serbia": ["allow-off-grid"],
     "ai_sparkle_filled": ["skip-sibling"],
     "dislike": ["skip-sibling"],
-    "heart_shaking_hands_filled": ["skip-sibling"],
     "like": ["skip-sibling"],
     "navigate": ["skip-sibling"],
     "pause": ["skip-sibling"]
