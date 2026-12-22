@@ -151,6 +151,19 @@ function resultOf(checks) {
   return 'PASS';
 }
 
+function firstLine(err) {
+  return ((err && err.message) || String(err)).split('\n')[0];
+}
+
+function crashCheck(err) {
+  return {
+    id: 'crash',
+    label: 'Validator ran without crashing',
+    status: 'FAIL',
+    detail: firstLine(err),
+  };
+}
+
 function comparisonRows(beforeChecks = [], afterChecks = []) {
   const beforeById = new Map(beforeChecks.map(c => [c.id, c]));
   const afterById = new Map(afterChecks.map(c => [c.id, c]));
@@ -285,6 +298,19 @@ async function beforeChecksFor(base, baseTmp, entry, options) {
 }
 
 async function run({ base, head, out, noSheet = false, advisory = false }) {
+  try {
+    execFileSync('git', ['rev-parse', '--verify', `${base}^{commit}`], {
+      ...GIT,
+      stdio: 'ignore',
+    });
+  } catch (e) {
+    console.error(
+      `Base "${base}" does not resolve to a commit — the base branch was rebased or force-pushed since this ref was taken. Pass a current --base.`,
+    );
+
+    return 2;
+  }
+
   const { entries, deleted } = changedIcons(base, head);
 
   if (!entries.length && !deleted.length) {
@@ -334,26 +360,48 @@ async function run({ base, head, out, noSheet = false, advisory = false }) {
     for (const entry of entries) {
       const { name } = entry;
       const { override, options } = optionsFor(entry);
-      const before = entry.previousPath
-        ? await beforeChecksFor(base, baseTmp, entry, options)
-        : undefined;
-      const { checks: after, png } = await validateIcon({
-        name,
-        file: path.join(ROOT, entry.file),
-        siblingName: siblingFor(name, options),
-        inRegistry: true,
-        stroke: options.stroke,
-        allowFixedColors: options.allowFixedColors,
-        allowOffGrid: options.allowOffGrid,
-        skipSibling: options.skipSibling,
-        tolerance: options.tolerance,
-        sheet: !noSheet,
-      });
+      let before;
 
-      if (OVERRIDES[name]) {
-        const invalid = overrideCheck(override);
+      try {
+        before = entry.previousPath
+          ? await beforeChecksFor(base, baseTmp, entry, options)
+          : undefined;
+      } catch (err) {
+        console.error(
+          `before: ${name} could not be measured at the base (${firstLine(
+            err,
+          )}) — reporting the After verdict only`,
+        );
+      }
 
-        if (invalid) after.push(invalid);
+      // One bad icon must never cost the PR its whole report: a crashing render
+      // (unparseable SVG, dependency blow-up) becomes a FAIL row, the loop
+      // moves on, and index.md still reaches the PR with every other verdict.
+      let after;
+      let png;
+
+      try {
+        ({ checks: after, png } = await validateIcon({
+          name,
+          file: path.join(ROOT, entry.file),
+          siblingName: siblingFor(name, options),
+          inRegistry: true,
+          stroke: options.stroke,
+          allowFixedColors: options.allowFixedColors,
+          allowOffGrid: options.allowOffGrid,
+          skipSibling: options.skipSibling,
+          tolerance: options.tolerance,
+          sheet: !noSheet,
+        }));
+
+        if (OVERRIDES[name]) {
+          const invalid = overrideCheck(override);
+
+          if (invalid) after.push(invalid);
+        }
+      } catch (err) {
+        after = [crashCheck(err)];
+        png = undefined;
       }
 
       const pngName = `${name}-validation.png`;
