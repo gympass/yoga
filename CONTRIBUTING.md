@@ -108,7 +108,34 @@ If you have been assigned a collaboration task, we will inform you about the bra
 
 - **New doc:** If you want to add a documentation that isn't of a component, like this one, you can create an .md file under ./docs/content/guidelines and it will be automagically added.
 
-- **New icon:** Just add the .svg file under packages/icons/src/svg and modify the flags.ts or ui.ts to reflect your changes. Remember to test with the fill property and without fill, see this PR as an example. In some error cases, try exporting and importing the icon again, or removing the mask or rect.
+- **New icon:** Add the .svg file under packages/icons/src/svg (lowercase snake_case, e.g. `heart_shaking_hands_filled`) and modify the flags.ts or ui.ts to reflect your changes (import + export, in alphabetical order). The file must not carry colours: remove `fill="none"` from the root `<svg>` and any `fill="#..."` / `stroke="#..."` from the paths, otherwise the `Icon` fill prop is ignored. In some error cases, try exporting and importing the icon again, or removing the mask or rect. Then validate it and attach the result to your PR:
+
+```bash
+$ yarn icons:validate heart_shaking_hands_filled
+```
+
+This renders the icon through the real `Icon` component and svgr (web and native) and checks:
+
+- **Name:** lowercase `snake_case`, `_filled` is the only variant suffix (the outlined icon has the plain name), no `_icon` suffix, export name = PascalCase of the file name, import/export in alphabetical order, no duplicated identifier.
+- **Size and viewBox:** a square multiple of 12 (12, 24...), `viewBox="0 0 W H"` matching the size.
+- **Colors:** no hard-coded colours; the `fill` (or `stroke`) and `size` props are really applied.
+- **Grid standard (proportion):** every icon follows the same grid of its group so different icons look alike side by side (e.g. a "check" and an "X" in the same button) and a sibling swap never resizes (an outlined star becoming a filled one must not jump). The standard is the mode measured on the whole package (251 icons in `ui.ts`, 202 in `flags.ts`) and lives in `scripts/icons/baseline.json`:
+  - **ui:** the largest side of the artwork is 83.3% of the box (20 of 24, 10 of 12), centered.
+  - **flags:** the artwork fills the box (100%), centered, and colours are part of each country (hard-coded colours are expected).
+    It does not depend on a sibling icon.
+- **Sibling (optional):** only if `<name>` / `<name>_filled` already exists, the pair must have the same box and artwork extents, so swapping outlined and filled never shifts or resizes.
+
+Checks that fail make the command exit with an error. Icons that predate the standard are grandfathered in `baseline.json` (`exceptions`): they report a `waiver` WARN and findings become warnings, never a block — remove an entry as the icon gets fixed by design. Useful flags: `--allow-off-grid` for a justified optical exception (e.g. a small glyph; the findings become warnings, mention it in the PR), `--skip-sibling`, `--sibling <name>` when the pair is not `<name>`/`<name>_filled`, `--stroke` for stroke-based icons, `--allow-fixed-colors` for multi-colour icons, `--file <path>` to try an svg before copying it. `yarn icons:validate --self-test` checks the validator itself against a fixture the tool owns (`scripts/icons/fixtures/grid-baseline.svg`, exactly 10 of 12) — never against a shipped icon, so a design change can never break the ruler.
+
+CI runs the same checks in `.github/workflows/icons.yml` on every PR that touches icons. For each icon the PR adds or changes it posts (or refreshes, one per icon) a **sticky validation comment** carrying the same report you generate locally — table plus sheet — so reviewers always see evidence generated from the latest push, never a stale image. The self-test always blocks, and the icons added or changed in the PR block while `"enforce": true` in `baseline.json` (legacy icons are never blocked, the workflow only looks at what the PR itself touches). Running the command locally before pushing stays the fast feedback loop (`--no-sheet` skips the image when you only want the verdict).
+
+**Register the evidence in the PR.** The command writes `.icon-validation/<name>-validation.png` (checks table, sizes, fill colours, size tokens, grid panel and swap test in one image) and `.icon-validation/<name>-validation.md`. Put the table and the image in the **PR description** so reviewers can approve from them without running the (legacy) docs (a comment works too when the description is already long). Reviewers may also just run the command locally on the PR branch. With gh >= 2.99, from inside `.icon-validation` (the file name must match exactly):
+
+```bash
+$ cd .icon-validation && gh pr comment <pr-number> --body-file <name>-validation.md --attach <name>-validation.png
+```
+
+Without gh, drag the PNG into a PR comment in the browser and paste the table from the `.md`.
 
 - **New Component:** At Yoga, a Component isn't just one file. It has its own docs, tests, exports, native, web, and so on. To make it easy, there is a script at the root.
 

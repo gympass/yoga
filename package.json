@@ -30,7 +30,8 @@
     "build:packages": "lerna run build --ignore=@gympass/yoga-doc --stream",
     "build:system": "lerna run build --scope=@gympass/yoga-system --stream",
     "build": "lerna run build --stream --parallel",
-    "new": "node ./scripts/cli/index.js"
+    "new": "node ./scripts/cli/index.js",
+    "icons:validate": "node ./scripts/icons/validate-icon.js"
   },
   "private": true,
   "devDependencies": {

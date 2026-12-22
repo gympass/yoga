@@ -1,0 +1,102 @@
+name: Icons
+
+on:
+  pull_request:
+    paths:
+      - 'packages/icons/src/svg/**.svg'
+      - 'scripts/icons/**'
+      - '.github/workflows/icons.yml'
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        # full history so the PR base commit is available for the diff below
+        fetch-depth: 0
+    - uses: actions/setup-node@v7
+      with:
+        node-version-file: .nvmrc
+        cache: 'yarn'
+        cache-dependency-path: yarn.lock
+    - name: Install dependencies
+      run: yarn --ignore-scripts
+    - name: Rebuild sharp (needed to rasterize the icons)
+      run: npm rebuild sharp
+
+    # A broken validator means every report is untrustworthy: this one blocks.
+    - name: Validate the validator (self-test)
+      run: yarn icons:validate --self-test
+
+    # Gate + always-fresh evidence in one place: for every icon the PR adds or
+    # changes, the job posts (or refreshes) one sticky comment carrying the same
+    # report the dev generates locally — checks table, sizes, fill colours, size
+    # tokens, grid panel and swap test. Because it is regenerated on every push,
+    # it cannot go stale the way an image pasted in the description can. Legacy
+    # icons are never blocked (grandfathered in baseline.json "exceptions");
+    # "enforce" in that file toggles whether misses block merge.
+    - name: Validate icons touched by this PR
+      env:
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: |
+        icons=$(git diff --name-only --diff-filter=AM "$BASE_SHA"...HEAD -- packages/icons/src/svg | sed -E 's|.*/([^/]+)\.svg$|\1|' | sort -u)
+
+        if [ -z "$icons" ]; then
+          echo 'No icons added or changed in this PR.' >> "$GITHUB_STEP_SUMMARY"
+          exit 0
+        fi
+
+        enforce=$(node -p "require('./scripts/icons/baseline.json').enforce === true")
+        fails=0
+        total=0
+
+        for icon in $icons; do
+          total=$((total + 1))
+          if yarn icons:validate "$icon" > "log-$icon.txt" 2>&1; then
+            verdict=pass
+          else
+            verdict=fail
+            fails=$((fails + 1))
+          fi
+
+          # sticky comment (idempotent per icon): delete the previous report, post the fresh one
+          if [ -f ".icon-validation/$icon-validation.md" ]; then
+            comment=".icon-validation/$icon-comment.md"
+            marker="<!-- icons-gate:$icon -->"
+            { printf '%s\n\n' "$marker"; cat ".icon-validation/$icon-validation.md"; } > "$comment"
+            prev=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" --paginate \
+              --jq ".[] | select(.body | contains(\"$marker\")) | .id" | head -1)
+            if [ -n "$prev" ]; then
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/comments/$prev" > /dev/null
+            fi
+            if ! gh pr comment "$PR_NUMBER" --body-file "$comment" \
+                 --attach ".icon-validation/$icon-validation.png"; then
+              # image upload failed: the verdict table still matters, post text only
+              gh pr comment "$PR_NUMBER" --body-file "$comment"
+            fi
+          else
+            # validator could not even render: surface the raw log as the comment
+            printf '<!-- icons-gate:%s -->\n\nIcons gate could not validate `%s`:\n\n```\n%s\n```\n' \
+              "$icon" "$icon" "$(tail -5 "log-$icon.txt")" > "$icon-comment.md"
+            gh pr comment "$PR_NUMBER" --body-file "$icon-comment.md"
+          fi
+
+          if [ "$verdict" = pass ]; then
+            echo ":white_check_mark: **$icon** passed all checks — see its validation comment" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo ":x: **$icon** missed the standard — see its validation comment" >> "$GITHUB_STEP_SUMMARY"
+          fi
+        done
+
+        printf '\n**%s of %s icon(s) missed the standard**%s\n' "$fails" "$total" \
+          "$([ "$enforce" = "true" ] && echo ' — enforcement is ON, the job fails' || echo ' — advisory only, merge is not blocked')" >> "$GITHUB_STEP_SUMMARY"
+
+        if [ "$fails" -gt 0 ] && [ "$enforce" = "true" ]; then
+          exit 1
+        fi
