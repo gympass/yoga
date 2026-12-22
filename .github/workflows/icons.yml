@@ -42,12 +42,17 @@ jobs:
       # comment; the visual sheet stays the dev's local deliverable.
       - name: Validate icons touched by this PR
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_REF: ${{ github.base_ref }}
         run: |
+          # Resolve the base by branch ref, not by the event's base.sha: stacked PRs
+          # rebase their base branch, and a force-push orphans the sha the webhook
+          # carried — `git diff <orphan>...HEAD` then fails the whole job before any
+          # icon is validated. The remote ref always points at a commit that exists.
+          git fetch --no-tags origin "refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF"
           if [ "$(node -p "require('./scripts/icons/baseline.json').enforce === true")" = "true" ]; then
-            yarn icons:validate:changed --base "$BASE_SHA" --head HEAD --no-sheet
+            yarn icons:validate:changed --base "origin/$BASE_REF" --head HEAD --no-sheet
           else
-            yarn icons:validate:changed --base "$BASE_SHA" --head HEAD --no-sheet --advisory
+            yarn icons:validate:changed --base "origin/$BASE_REF" --head HEAD --no-sheet --advisory
           fi
 
       # One sticky comment: PATCH the existing one in place, so a push edits instead of
