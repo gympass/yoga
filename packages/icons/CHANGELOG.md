@@ -3,6 +3,18 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [1.58.2](https://github.com/gympass/yoga/compare/@gympass/yoga-icons@1.58.1...@gympass/yoga-icons@1.58.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* **icons:** [code-design-system[#388](https://github.com/gympass/yoga/issues/388)] align the filled Benefits icon with its outlined sibling ([66cc8af](https://github.com/gympass/yoga/commit/66cc8af46bfae7b82d85cffccbed9703ff17882b))
+* **icons:** [code-design-system[#388](https://github.com/gympass/yoga/issues/388)] replace HeartShakingHandsFilled with the active Benefits icon ([b731690](https://github.com/gympass/yoga/commit/b73169058dc24b754690af01c590e09750b81437))
+
+
+
+
+
 ## [1.58.1](https://github.com/gympass/yoga/compare/@gympass/yoga-icons@1.58.0...@gympass/yoga-icons@1.58.1) (2026-11-26)
 
 
